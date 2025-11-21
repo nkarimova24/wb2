@@ -42,16 +42,20 @@ for (let [type, input] of Object.entries(templateInputs)) {
 }
 
 upload.addEventListener("change", async (e) => {
-  if (!templatesReady) {
-    output.textContent = "Please load all ball templates first!";
-    return;
-  }
-
   const file = e.target.files[0];
   const img = new Image();
   img.src = URL.createObjectURL(file);
 
   await new Promise(res => img.onload = res);
+
+  // Wait for templates to load before extracting board
+  if (typeof templatesReadyPromise !== 'undefined' && templatesReadyPromise) {
+    console.log('Waiting for templates to load...');
+    await templatesReadyPromise;
+  } else {
+    // Fallback: give templates 500ms to load
+    await new Promise(res => setTimeout(res, 500));
+  }
 
   canvas.width = img.width;
   canvas.height = img.height;
@@ -71,6 +75,8 @@ upload.addEventListener("change", async (e) => {
 
   output.textContent = "Board loaded.\n";
   output.textContent += JSON.stringify(board, null, 2);
+  // Allow solving even when templates were not manually provided
+  solveBtn.disabled = false;
   
   // Hide step container on new image load
   stepContainer.style.display = "none";
@@ -87,11 +93,61 @@ document.getElementById("solveBtn").addEventListener("click", () => {
   setTimeout(() => {
     console.log("Current board state:", board);
     console.log("Board dimensions:", board.length, "x", board[0].length);
+
+    // Diagnostic: count label occurrences and compute cluster size distribution
+    (function debugBoardStats(b) {
+      const height = b.length; const width = b[0].length;
+      const labelCounts = {};
+      for (let r=0;r<height;r++) for (let c=0;c<width;c++) if (b[r][c]) labelCounts[b[r][c]] = (labelCounts[b[r][c]]||0)+1;
+      console.log('Label counts:', labelCounts);
+
+      // find actual connected clusters and sizes
+      let seen = {};
+      let clusterSizes = [];
+      for (let r=0;r<height;r++) {
+        for (let c=0;c<width;c++) {
+          const key = r+','+c;
+          if (seen[key]) continue;
+          if (!b[r][c]) continue;
+          const cl = getCluster(b, r, c);
+          for (let [rr,cc] of cl) seen[rr+','+cc] = true;
+          clusterSizes.push({ color: b[r][c], size: cl.length, coord: [r,c] });
+        }
+      }
+      clusterSizes.sort((a,b)=>b.size-a.size);
+      console.log('Cluster sizes (top 20):', clusterSizes.slice(0,20));
+      const numMovable = clusterSizes.filter(x=>x.size>=2).length;
+      console.log('Movable clusters (size>=2):', numMovable, 'total clusters:', clusterSizes.length);
+    })(board);
     
     const steps = solveBoard(board);
     if (!steps) {
-      output.textContent += "No solution found.";
-      stepContainer.style.display = "none";
+      // Try candidate boards (different thresholds) if available
+      let found = null;
+      if (window.lastBoardCandidates && window.lastBoardCandidates.length) {
+        // sort candidates by labeledCount desc then totalScore desc
+        const candidates = window.lastBoardCandidates.slice().sort((a,b)=> b.labeledCount - a.labeledCount || b.totalScore - a.totalScore);
+        for (let cand of candidates) {
+          console.log('Trying candidate threshold', cand.threshold, 'labeledCount', cand.labeledCount);
+          const trySteps = solveBoard(cand.board);
+          if (trySteps) { found = { steps: trySteps, board: cand.board, threshold: cand.threshold }; break; }
+        }
+      }
+
+      if (found) {
+        currentSteps = found.steps;
+        board = found.board; // adopt that board
+        currentStepIndex = 0;
+        stepContainer.style.display = "block";
+
+        let result = `Solution found (using threshold ${found.threshold}) with ${currentSteps.length} steps!\n\n`;
+        currentSteps.forEach((s, i) => { result += `Step ${i+1}: Click (${s.click[0]},${s.click[1]}) - removes ${s.clusterSize}\n`; });
+        output.textContent = result;
+        displayStep(0);
+      } else {
+        output.textContent += "No solution found.";
+        stepContainer.style.display = "none";
+      }
     } else {
       currentSteps = steps;
       currentStepIndex = 0;
@@ -198,35 +254,53 @@ function drawBoard(ctx, boardState, width, height) {
     ctx.stroke();
   }
 
-  // Define color mappings
+  // Define color mappings for reference ball types
   const colorMap = {
-    red: "#FF4444",
-    green: "#44FF44",
-    blue: "#4444FF",
-    yellow: "#FFFF44",
-    purple: "#BB44FF",
-    pink: "#FF88DD",
-    brown: "#AA6644"
+    shirt: "#BB44FF",  // purple
+    bag: "#FF88DD",    // pink
+    pants: "#4444FF",  // blue
+    shoe: "#AA6644"    // brown
   };
 
   // Draw balls
   for (let r = 0; r < 12; r++) {
     for (let c = 0; c < boardWidth; c++) {
-      const color = boardState[r][c];
-      if (color) {
+      const ballType = boardState[r][c];
+      if (ballType) {
         const x = c * cellW + cellW / 2;
         const y = r * cellH + cellH / 2;
         const radius = Math.min(cellW, cellH) / 2.5;
 
-        ctx.fillStyle = colorMap[color] || "#999";
-        ctx.beginPath();
-        ctx.arc(x, y, radius, 0, Math.PI * 2);
-        ctx.fill();
+        // If we have a reference template image for this ball type, draw it (clipped to circle)
+        if (typeof ballTemplates !== 'undefined' && ballTemplates[ballType]) {
+          const img = ballTemplates[ballType];
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.closePath();
+          ctx.clip();
+          // draw image centered in cell
+          ctx.drawImage(img, x - radius, y - radius, radius * 2, radius * 2);
+          ctx.restore();
 
-        // Add border
-        ctx.strokeStyle = "#333";
-        ctx.lineWidth = 2;
-        ctx.stroke();
+          // border
+          ctx.strokeStyle = "#333";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          // Fallback: use color map for known types, or fallback color for auto_c* labels
+          ctx.fillStyle = colorMap[ballType] || "#999";
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Add border
+          ctx.strokeStyle = "#333";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
       }
     }
   }

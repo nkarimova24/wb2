@@ -17,7 +17,8 @@ function getCluster(board, r, c) {
 
       for (let [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
         let nr = rr+dr, nc = cc+dc;
-        if (insideBoard(nr,nc) && board[nr][nc] === color)
+        // Use a board-aware insideBoard to handle dynamic width after gravity/shift
+        if (insideBoard(nr, nc, board) && board[nr][nc] === color)
           stack.push([nr,nc]);
       }
     }
@@ -66,13 +67,18 @@ function isSolved(board) {
 }
 
 function solveBoard(board) {
+  const start = Date.now();
+  const timeLimitMs = (typeof window !== 'undefined' && window.solverTimeLimitMs) ? window.solverTimeLimitMs : 8000; // ms
   let visited = new Set();
-  
+
   // Try DFS with pruning instead of BFS for better performance
   function dfs(b, steps, depth) {
+    // Time cutoff
+    if (Date.now() - start > timeLimitMs) return null;
+
     // Limit depth to prevent infinite recursion
     if (depth > 100) return null;
-    
+
     let key = JSON.stringify(b);
     if (visited.has(key)) return null;
     visited.add(key);
@@ -80,33 +86,36 @@ function solveBoard(board) {
     if (isSolved(b)) return steps;
 
     const width = b[0].length;
-    
-    // Try all possible moves, prioritizing larger clusters
+
+    // Enumerate unique clusters (avoid duplicate moves for multiple cells in same cluster)
     let moves = [];
+    let seen = {};
     for (let r = 0; r < 12; r++) {
       for (let c = 0; c < width; c++) {
         if (!b[r][c]) continue;
-        let cluster = getCluster(b, r, c);
+        const keyPos = r + ',' + c;
+        if (seen[keyPos]) continue;
+
+        const cluster = getCluster(b, r, c);
         if (cluster.length < 2) continue;
-        
-        moves.push({
-          r, c,
-          cluster,
-          clusterSize: cluster.length
-        });
+
+        // mark all cells in this cluster as seen
+        for (let [rr, cc] of cluster) seen[rr+','+cc] = true;
+
+        moves.push({ r, c, cluster, clusterSize: cluster.length });
       }
     }
-    
+
     // Sort by cluster size (larger first) - greedy heuristic
     moves.sort((a, b) => b.clusterSize - a.clusterSize);
-    
+
     // Try each move
     for (let move of moves) {
       let newBoard = removeCluster(b, move.cluster);
       let result = dfs(newBoard, [...steps, { click: [move.r, move.c], clusterSize: move.clusterSize }], depth + 1);
       if (result) return result;
     }
-    
+
     return null;
   }
 
