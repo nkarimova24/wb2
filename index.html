@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Ball Merge Solver</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <h1>Ball Merge Solver</h1>
+
+  <div id="setupSection">
+    <h3>Step 1: Upload Ball Templates</h3>
+    <label>Pink Ball (shirt): <input type="file" id="templatePink" accept="image/*"></label>
+    <label>Purple Ball (shoe): <input type="file" id="templatePurple" accept="image/*"></label>
+    <label>Green Ball (pants): <input type="file" id="templateGreen" accept="image/*"></label>
+    <label>Blue Ball (bag): <input type="file" id="templateBlue" accept="image/*"></label>
+    <p id="templatesLoaded">Waiting for templates...</p>
+  </div>
+
+  <hr>
+
+  <h3>Step 2: Upload Game Board Screenshot</h3>
+  <input type="file" id="imageUpload" accept="image/*">
+
+  <canvas id="boardCanvas"></canvas>
+
+  <button id="solveBtn" disabled>Solve Board</button>
+
+  <div id="stepContainer" style="display: none; margin: 20px auto; width: 600px;">
+    <div id="stepInfo"></div>
+    <canvas id="stepCanvas"></canvas>
+    <div style="margin-top: 10px;">
+      <button id="nextStepBtn">Next Step</button>
+      <button id="prevStepBtn">Previous Step</button>
+    </div>
+  </div>
+
+  <pre id="output"></pre>
+
+  <script src="utils.js"></script>
+  <script src="imageProcessing.js"></script>
+  <script src="solver.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+What Is the Wardrobe Challenge?
+
+It’s a mini-game on goSupermodel where the goal is to remove as many clothing items as possible from a board. 
+gosupermodel.fandom.com
++2
+gosupermodel.fandom.com
++2
+
+You remove items by clicking on groups of the same clothing items that are adjacent (next to or on top of each other). 
+gosupermodel.fandom.com
+
+When you remove a group, the remaining items “fall” (or re-arrange) to fill in the gaps. 
+gosupermodel.fandom.com
+
+If you clear all the items in that level, you complete the level and move on to the next. 
+gosupermodel.fandom.com
+
+There’s no limit to how many levels you can do. 
+gosupermodel.fan
+
+
+Rewards & Limits
+
+You earn goMoney (the in-game currency) and points for completing levels. 
+gosupermodel.fandom.com
+
+There’s a daily cap: you can only earn up to 4,000 goMoney per day from Wardrobe Challenge. 
+gosupermodel.fandom.com
+
+The goMoney reward increases as you do more levels. For example:
+
+Level 1 → 20 goMoney 
+gosupermodel.fandom.com
+
+Level 2 → 22 goMoney 
+gosupermodel.fandom.com
+
+…and so on, growing gradually. 
+gosupermodel.fandom.com
+
+
+Strategy Tips
+
+Based on community guides:
+
+Start from the top-left of the board and work your way right / down. 
+gosupermodel.fandom.com
+
+Focus on matching all items of the same color/item type first. 
+gosupermodel.fandom.com
+
+Try to click the biggest groups first — this gives more points and clears more efficiently. 
+gosupermodel.fandom.com
+
+Keep your “columns” balanced: don’t let some columns get way taller, because that messes up future groupings. 
+gosupermodel.fandom.com
+
+If things get stuck (no obvious big groups), try working from the bottom up. The idea is to reshuffle / reorganize the board by removing things below so above falls into better groupings. 
+gosupermodel.fandom.com
+
+The flow will:
+
+take a screenshot upload
+
+detect & extract the game board (grid of items)
+
+classify each cell (which clothing/ball type)
+
+run a solver that returns a sequence of moves (cells to click) that clears the board
+
+return the moves and an optional overlay / step-by-step preview you can show in the browser
+
+I assume the Wardrobe Challenge behaves like SameGame / clickomania (remove connected groups of ≥2 same tiles; gravity pulls tiles down; columns may shift). If the rules are different, you can tweak the solver step.
+
+
+Overview — components
+
+Frontend (local website)
+
+Simple HTML/JS upload UI (or React if you prefer)
+
+Send image to backend; receive JSON with moves + images for each step
+
+Show steps visually (overlay markers) and allow stepping forward/back
+
+Backend (Python)
+
+Flask (or FastAPI) endpoint to accept uploads
+
+OpenCV pipeline:
+
+crop/deskew board (find board area or ask user to crop if detection unreliable)
+
+detect grid: find cell centers with Hough/grid heuristics or by finding a regular grid via contours
+
+classify each cell (color clustering or template matching)
+
+Solver:
+
+represent board as 2D array of labels
+
+search algorithm to find sequence clearing all tiles
+
+simulate removals + gravity
+
+return step-by-step board states and click coordinates
+
+Storage / output
+
+JSON: list of moves [{r,c,label}] and intermediate states
+
+Optionally return overlay images (PNG) for each step so frontend can show visuals without re-rendering
+
+Image pipeline (practical approach)
+
+Preprocessing
+
+convert to HSV, blur lightly
+
+detect board bbox (if board has consistent background): find largest rectangle/ROI by color or allow manual crop via frontend if detection fails
+
+Grid detection
+
+If board is strictly grid-aligned: detect lines with cv2.HoughLinesP or find vertical/horizontal projection peaks to find cell boundaries.
+
+If grid spacing is regular, compute average cell width/height and sample centers.
+
+Cell classification
+
+Easiest: compute average color of the cell region (in HSV) and cluster (k-means) or map to known templates.
+
+More robust: template matching with images of known item icons or a small CNN classifier (only necessary if items have varied shapes, not just colors).
+
+Output: a H x W array of labels (0 = empty, 1..N = types)
+
+Coordinate mapping
+
+For each cell, compute screen coordinates for frontend overlays.
+
+Solver algorithms — options & tradeoffs
+
+Exact DFS + memo (depth-first search with transposition table)
+
+Works well for typical board sizes (e.g., 10×10) if you prune and memoize states.
+
+Representation: canonicalize the board as tuple of tuples (or columns as strings) for hashing.
+
+IDA* (iterative deepening A*) or A* with heuristic
+
+Heuristic ideas: remaining_tiles - max_group_size (admissible? maybe not strictly). Useful for guiding search.
+
+Greedy / Beam search
+
+Fast approximate solver for very large boards; may not find optimal solution but often clears board.
+
+I’ll include a robust DFS + memo solver (simple and deterministic). If it times out on your board size, consider beam search.
